@@ -1,0 +1,295 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <title>短線波段交易決策系統</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-slate-900 text-slate-100 p-6">
+    <div class="max-w-7xl mx-auto space-y-6">
+        <header class="border-b border-slate-700 pb-4 flex justify-between items-center">
+            <div>
+                <h1 class="text-2xl font-bold text-sky-400">🚀 短線波段決策儀表板</h1>
+                <p class="text-xs text-slate-400 mt-1">策略：破底翻 / 底底高 / 亞當折射 | 總本金：700 萬 TWD</p>
+            </div>
+            <span class="bg-sky-900/50 text-sky-300 border border-sky-600 px-3 py-1 rounded-full text-xs">波段週期：1-3 週</span>
+        </header>
+
+        <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+            <!-- 左側：輸入區 -->
+            <div class="space-y-6">
+                <!-- 入口 1：股票代號 -->
+                <div class="bg-slate-800 p-5 rounded-xl border border-slate-700 space-y-4">
+                    <h2 class="text-lg font-semibold text-slate-200">1. 台股代號輸入</h2>
+                    <div>
+                        <label class="block text-xs text-slate-400 mb-1">股票代號</label>
+                        <input type="text" id="stockId" value="3008" class="w-full bg-slate-900 border border-slate-600 rounded px-3 py-2 text-white focus:outline-none focus:border-sky-500 font-mono">
+                    </div>
+                    <button onclick="fetchStockData()" class="w-full bg-sky-600 hover:bg-sky-500 py-2 rounded font-medium text-sm transition">抓取最新 K 線與均線</button>
+                </div>
+
+                <!-- 入口 2：消息面 / 資料分析 -->
+                <div class="bg-slate-800 p-5 rounded-xl border border-slate-700 space-y-4">
+                    <h2 class="text-lg font-semibold text-slate-200">2. 消息面 / 資料分析</h2>
+                    <div>
+                        <label class="block text-xs text-slate-400 mb-1">貼上分析文字（自動提取目標價）</label>
+                        <textarea id="reportText" oninput="parseReportText()" rows="4" class="w-full bg-slate-900 border border-slate-600 rounded px-3 py-2 text-xs text-slate-300 focus:outline-none focus:border-sky-500" placeholder="貼上研報、新聞或消息面分析..."></textarea>
+                    </div>
+                    <div>
+                        <div class="flex justify-between items-center mb-1">
+                            <label class="block text-xs text-slate-400">評估目標價 (TP)</label>
+                            <span id="targetPriceSource" class="text-[10px] text-amber-400">無文字時採用亞當折射價</span>
+                        </div>
+                        <input type="number" id="targetPrice" onchange="calculateDecision()" class="w-full bg-slate-900 border border-slate-600 rounded px-2 py-1 text-sm font-mono">
+                    </div>
+                    <button onclick="calculateDecision()" class="w-full bg-indigo-600 hover:bg-indigo-500 py-2 rounded font-medium text-sm transition">重新執行風報比評估</button>
+                </div>
+            </div>
+
+            <!-- 中間：技術面分析 -->
+            <div class="bg-slate-800 p-5 rounded-xl border border-slate-700 space-y-4 flex flex-col justify-between">
+                <div>
+                    <h2 class="text-lg font-semibold text-slate-200 mb-4">技術型態與亞當折射</h2>
+                    <div id="loading" class="hidden text-center py-8 text-sky-400 text-sm">數據讀取中...</div>
+                    <div id="chartData" class="space-y-4">
+                        <div class="bg-slate-900 p-4 rounded border border-slate-700 space-y-2">
+                            <div class="flex justify-between text-sm">
+                                <span class="text-slate-400">最新收盤價：</span>
+                                <span id="currentPrice" class="font-bold font-mono text-lg text-white">-- 元</span>
+                            </div>
+                            <div class="flex justify-between text-sm">
+                                <span class="text-slate-400">5日均線 (5MA)：</span>
+                                <span id="ma5" class="font-mono text-slate-300">-- 元</span>
+                            </div>
+                            <div class="flex justify-between text-sm">
+                                <span class="text-slate-400">20日均線 (20MA)：</span>
+                                <span id="ma20" class="font-mono text-slate-300">-- 元</span>
+                            </div>
+                        </div>
+
+                        <div class="space-y-2 text-sm pt-2">
+                            <div class="flex justify-between border-b border-slate-700 pb-2">
+                                <span class="text-slate-400">型態訊號：</span>
+                                <span id="patternSignal" class="font-bold text-slate-400">等待資料帶入</span>
+                            </div>
+                            <div class="flex justify-between border-b border-slate-700 pb-2">
+                                <span class="text-slate-400">亞當折射動能價：</span>
+                                <span id="adamSignal" class="font-bold text-slate-400">等待資料帶入</span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <div class="text-xs text-slate-500 text-center">資料來源：FinMind API</div>
+            </div>
+
+            <!-- 右側：風控與移動出場決策卡片 -->
+            <div class="bg-slate-800 p-5 rounded-xl border border-slate-700 space-y-4">
+                <h2 class="text-lg font-semibold text-slate-200">波段風控與出場策略</h2>
+                
+                <div id="decisionBadge" class="bg-slate-700/50 border border-slate-600 p-4 rounded-lg text-center space-y-1">
+                    <div class="text-xs text-slate-400 font-bold tracking-wider">系統評估燈號</div>
+                    <div id="decisionText" class="text-xl font-black text-slate-300">請輸入資料並評估</div>
+                </div>
+
+                <!-- 風報比與部位金額 -->
+                <div class="space-y-2 text-sm bg-slate-900/40 p-3 rounded border border-slate-700/50">
+                    <div class="flex justify-between">
+                        <span class="text-slate-400">預期波段獲利：</span>
+                        <span id="upsideReturn" class="font-semibold text-emerald-400 font-mono">-- %</span>
+                    </div>
+                    <div class="flex justify-between">
+                        <span class="text-slate-400">風險報酬比 (RRR)：</span>
+                        <span id="rrrValue" class="font-bold font-mono">--</span>
+                    </div>
+                    <div class="flex justify-between border-t border-slate-700/60 pt-2">
+                        <span class="text-slate-300">建議購買張數：</span>
+                        <span id="suggestedShares" class="font-bold text-amber-400 font-mono">-- 張</span>
+                    </div>
+                </div>
+
+                <!-- 移動停利防守面板 -->
+                <div class="border-t border-slate-700 pt-3 space-y-2">
+                    <div class="text-xs text-sky-400 font-bold flex justify-between items-center">
+                        <span>🛡️ 移動停利與防守建議</span>
+                        <span class="text-[10px] text-slate-400 font-normal">三階段出場法</span>
+                    </div>
+                    <div class="space-y-1.5 text-xs">
+                        <div class="bg-slate-900 p-2 rounded flex justify-between items-center border border-slate-700/40">
+                            <div>
+                                <span class="text-emerald-400 font-semibold">1. 達目標價停利</span>
+                                <div class="text-[10px] text-slate-400">建議減碼 50% 入袋</div>
+                            </div>
+                            <span id="exitTarget" class="font-mono text-emerald-300 font-bold">-- 元</span>
+                        </div>
+                        <div class="bg-slate-900 p-2 rounded flex justify-between items-center border border-slate-700/40">
+                            <div>
+                                <span class="text-amber-400 font-semibold">2. 破 5MA 短線防守</span>
+                                <div class="text-[10px] text-slate-400">收盤跌破減碼剩餘 50%</div>
+                            </div>
+                            <span id="exitMA5" class="font-mono text-amber-300 font-bold">-- 元</span>
+                        </div>
+                        <div class="bg-slate-900 p-2 rounded flex justify-between items-center border border-slate-700/40">
+                            <div>
+                                <span class="text-rose-400 font-semibold">3. 波段停損 / 破 20MA</span>
+                                <div class="text-[10px] text-slate-400">破停損價或20MA全數出清</div>
+                            </div>
+                            <span id="exitStopLoss" class="font-mono text-rose-300 font-bold">-- 元</span>
+                        </div>
+                    </div>
+                </div>
+
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const FINMIND_TOKEN = "eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJ1c2VyX2lkIjoiZm9ydHVuYXRha2VpQGdtYWlsLmNvbSIsImVtYWlsIjoiZm9ydHVuYXRha2VpQGdtYWlsLmNvbSIsInRva2VuX3ZlcnNpb24iOjB9.p0g7tbWKfgUCeYlJvXFs55v8ltFNdyVObMAj96SaMzc"; 
+
+        let globalPrice = 0;
+        let globalStopLoss = 0;
+        let globalAdamTarget = 0;
+        let globalMA5 = 0;
+        let globalMA20 = 0;
+
+        function parseReportText() {
+            const text = document.getElementById('reportText').value;
+            const match = text.match(/(?:目標價|TP|上看|目標|挑戰|看至)[\s:：]*(\d+(?:\.\d+)?)/i);
+            
+            const targetInput = document.getElementById('targetPrice');
+            const sourceLabel = document.getElementById('targetPriceSource');
+
+            if (match && match[1]) {
+                targetInput.value = match[1];
+                sourceLabel.innerText = "自動解析自文本";
+                sourceLabel.className = "text-[10px] text-emerald-400";
+            } else {
+                sourceLabel.innerText = "無目標價 (採用亞當折射價)";
+                sourceLabel.className = "text-[10px] text-amber-400";
+                if (globalAdamTarget > 0) {
+                    targetInput.value = globalAdamTarget;
+                }
+            }
+            calculateDecision();
+        }
+
+        async function fetchStockData() {
+            const stockId = document.getElementById('stockId').value.trim();
+            if (!stockId) return alert('請輸入股票代號');
+            
+            document.getElementById('loading').classList.remove('hidden');
+            
+            const startDate = new Date(Date.now() - 120 * 86400000).toISOString().split('T')[0];
+            const url = `https://api.finmindtrade.com/api/v4/data?dataset=TaiwanStockPrice&data_id=${stockId}&start_date=${startDate}&token=${FINMIND_TOKEN}`;
+
+            try {
+                const res = await fetch(url);
+                const result = await res.json();
+                const data = result.data;
+
+                if (!data || data.length === 0) {
+                    alert('查無資料，請確認 Token 或股票代號');
+                    return;
+                }
+
+                const len = data.length;
+                globalPrice = parseFloat(data[len - 1].close);
+
+                // 計算 MA
+                globalMA5 = parseFloat((data.slice(-5).reduce((acc, cur) => acc + parseFloat(cur.close), 0) / 5).toFixed(1));
+                globalMA20 = parseFloat((data.slice(-20).reduce((acc, cur) => acc + parseFloat(cur.close), 0) / 20).toFixed(1));
+
+                document.getElementById('currentPrice').innerText = `${globalPrice} 元`;
+                document.getElementById('ma5').innerText = `${globalMA5} 元`;
+                document.getElementById('ma20').innerText = `${globalMA20} 元`;
+
+                // 型態判斷
+                const low20Arr = data.slice(-20).map(d => parseFloat(d.low));
+                const low3Arr = data.slice(-3).map(d => parseFloat(d.low));
+                const minLow20 = Math.min(...low20Arr);
+                const minLow3 = Math.min(...low3Arr);
+                
+                let pattern = "無明顯訊號 (持續觀察)";
+                if (globalPrice > globalMA20 && minLow3 <= minLow20) {
+                    pattern = "🔥 觸發「破底翻」訊號";
+                } else if (globalPrice > globalMA20) {
+                    pattern = "📈 觸發「底底高」多頭軌道";
+                }
+                document.getElementById('patternSignal').innerText = pattern;
+
+                // 亞當折射預測價
+                const price20Ago = parseFloat(data[len > 20 ? len - 20 : 0].close);
+                globalAdamTarget = parseFloat((globalPrice + (globalPrice - price20Ago)).toFixed(1));
+                
+                document.getElementById('adamSignal').innerText = globalAdamTarget > globalPrice 
+                    ? `↗ 多頭折射 (預測價 ${globalAdamTarget})` 
+                    : `↘ 動能偏弱 (預測價 ${globalAdamTarget})`;
+
+                // 停損價計算 (6.5% 或近 3 日低點)
+                const defaultStopLoss = globalPrice * 0.935;
+                globalStopLoss = (minLow3 > defaultStopLoss) ? minLow3 : defaultStopLoss;
+                globalStopLoss = parseFloat(globalStopLoss.toFixed(1));
+
+                // 更新目標價與執行計算
+                parseReportText();
+
+            } catch (e) {
+                alert('抓取資料失敗：' + e.message);
+            } finally {
+                document.getElementById('loading').classList.add('hidden');
+            }
+        }
+
+        function calculateDecision() {
+            if (!globalPrice || !globalStopLoss) return;
+            
+            let targetPrice = parseFloat(document.getElementById('targetPrice').value);
+
+            if ((!targetPrice || isNaN(targetPrice)) && globalAdamTarget > 0) {
+                targetPrice = globalAdamTarget;
+                document.getElementById('targetPrice').value = targetPrice;
+            }
+
+            if (!targetPrice) return;
+
+            const risk = globalPrice - globalStopLoss;
+            const reward = targetPrice - globalPrice;
+            
+            const rrr = risk > 0 ? (reward / risk).toFixed(2) : "0.00";
+            const upside = (((targetPrice - globalPrice) / globalPrice) * 100).toFixed(1);
+
+            document.getElementById('upsideReturn').innerText = `${upside > 0 ? '+' : ''}${upside} %`;
+            document.getElementById('rrrValue').innerText = rrr;
+
+            const badge = document.getElementById('decisionBadge');
+            const text = document.getElementById('decisionText');
+
+            if (rrr >= 2.0 && parseFloat(upside) >= 10.0) {
+                badge.className = "bg-emerald-950/50 border border-emerald-500 p-4 rounded-lg text-center space-y-1";
+                text.className = "text-xl font-black text-emerald-400";
+                text.innerText = "🟢 允許波段進場";
+            } else if (rrr < 2.0) {
+                badge.className = "bg-rose-950/50 border border-rose-500 p-4 rounded-lg text-center space-y-1";
+                text.className = "text-xl font-black text-rose-400";
+                text.innerText = "🔴 風報比不佳 (嚴禁追高)";
+            } else {
+                badge.className = "bg-amber-950/50 border border-amber-500 p-4 rounded-lg text-center space-y-1";
+                text.className = "text-xl font-black text-amber-400";
+                text.innerText = "🟡 潛在空間不足 (建議觀望)";
+            }
+
+            // 部位張數試算
+            const maxAllocation = 1500000;
+            const shareCost = globalPrice * 1000;
+            const shares = Math.floor(maxAllocation / shareCost);
+            const totalWan = ((shares * shareCost) / 10000).toFixed(1);
+
+            document.getElementById('suggestedShares').innerText = `${shares} 張 (${totalWan}萬)`;
+
+            // 更新移動停利與防守面板數據
+            document.getElementById('exitTarget').innerText = `${targetPrice} 元`;
+            document.getElementById('exitMA5').innerText = `${globalMA5} 元`;
+            document.getElementById('exitStopLoss').innerText = `${globalStopLoss} 元 (或跌破 ${globalMA20}元)`;
+        }
+    </script>
+</body>
+</html>
